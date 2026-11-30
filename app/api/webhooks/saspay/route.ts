@@ -163,6 +163,12 @@ async function handleSuccessfulPayment(payload: SasPayWebhookPayload) {
   }
 
   const payment = paymentDoc.data();
+  
+  // Verify payment data exists
+  if (!payment) {
+    console.error("[SasPay Webhook] Payment data not found:", paymentDoc.id);
+    return;
+  }
 
   // Check if already processed
   if (payment.status === "complete" && payment.webhookVerified) {
@@ -323,9 +329,14 @@ async function handleExpiredCheckout(payload: SasPayWebhookPayload) {
   }
 
   const payment = paymentDoc.data();
+  
+  if (!payment) {
+    console.error("[SasPay Webhook] Payment data not found:", reference);
+    return;
+  }
 
   // Only update if still pending
-  if (payment?.status === "pending") {
+  if (payment.status === "pending") {
     await paymentRef.update({
       status: "cancelled",
     });
