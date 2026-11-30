@@ -162,13 +162,27 @@ async function handleSuccessfulPayment(payload: SasPayWebhookPayload) {
     return;
   }
 
-  const payment = paymentDoc.data();
+  const paymentData = paymentDoc.data();
   
   // Verify payment data exists
-  if (!payment) {
+  if (!paymentData) {
     console.error("[SasPay Webhook] Payment data not found:", paymentDoc.id);
     return;
   }
+
+  // Type assertion after null check
+  const payment = paymentData as {
+    status: string;
+    webhookVerified?: boolean;
+    planId: string;
+    memberUid?: string;
+    memberEmail?: string;
+    displayName?: string;
+    heardAboutUs?: string;
+    emailToAdd?: string;
+    amount?: number;
+    type?: string;
+  };
 
   // Check if already processed
   if (payment.status === "complete" && payment.webhookVerified) {
@@ -227,16 +241,18 @@ async function handleSuccessfulPayment(payload: SasPayWebhookPayload) {
 
     if (planDoc.exists) {
       const plan = planDoc.data();
+      if (!plan) return; // Safety check
+      
       const now = new Date();
-      const expiryDate = new Date(plan!.endDate);
+      const expiryDate = new Date(plan.endDate);
 
       // Create member record
       await adminDb.collection("members").add({
-        uid: payment.memberUid,
-        email: payment.memberEmail,
+        uid: payment.memberUid || "",
+        email: payment.memberEmail || "",
         displayName: payment.displayName || "",
         planId,
-        planName: plan!.name,
+        planName: plan.name,
         joinDate: now.toISOString(),
         expiryDate: expiryDate.toISOString(),
         status: now <= expiryDate ? "active" : "expired",
@@ -245,9 +261,9 @@ async function handleSuccessfulPayment(payload: SasPayWebhookPayload) {
         payments: [
           {
             paymentId: paymentDoc.id,
-            amount: payment.amount,
+            amount: payment.amount || 0,
             date: now.toISOString(),
-            type: payment.type,
+            type: payment.type || "join",
           },
         ],
         createdAt: now.toISOString(),
@@ -255,7 +271,7 @@ async function handleSuccessfulPayment(payload: SasPayWebhookPayload) {
 
       // Increment occupied seats
       await planRef.update({
-        occupiedSeats: (plan!.occupiedSeats || 0) + 1,
+        occupiedSeats: (plan.occupiedSeats || 0) + 1,
       });
 
       console.log("[SasPay Webhook] Member added to plan:", planId);
