@@ -25,8 +25,12 @@ import type { PaymentProvider } from "@/lib/types";
  * }
  */
 export async function POST(request: Request) {
+  console.log("[Checkout] Request received");
+  
   try {
     const body = await request.json();
+    console.log("[Checkout] Body parsed:", Object.keys(body));
+    
     const {
       planId,
       amount,
@@ -42,6 +46,16 @@ export async function POST(request: Request) {
 
     // Validation
     if (!planId || !amount || !email || !displayName || !emailToAdd || !heardAboutUs || !uid || !type) {
+      console.error("[Checkout] Missing fields:", {
+        planId: !!planId,
+        amount: !!amount,
+        email: !!email,
+        displayName: !!displayName,
+        emailToAdd: !!emailToAdd,
+        heardAboutUs: !!heardAboutUs,
+        uid: !!uid,
+        type: !!type,
+      });
       return Response.json(
         { error: "Missing required fields" },
         { status: 400 }
@@ -50,8 +64,10 @@ export async function POST(request: Request) {
 
     // Generate unique reference
     const reference = `xgen_${planId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    console.log("[Checkout] Reference generated:", reference);
 
     // Get payment provider from Firestore config
+    console.log("[Checkout] Fetching payment provider config...");
     const configDoc = await adminDb.collection("config").doc("payment").get();
     const provider: PaymentProvider =
       (configDoc.data()?.provider as PaymentProvider) ||
