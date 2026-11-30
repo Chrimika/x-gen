@@ -108,13 +108,18 @@ export default function HomePage() {
               {activePlans.length} disponible{activePlans.length > 1 ? "s" : ""}
             </span>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {loading
-              ? [0, 1].map((i) => <div key={i} className="brut-card h-96 animate-pulse" />)
-              : activePlans.map((plan) => (
-                  <PlanCard key={plan.id} plan={plan} totalGroupSeats={totalGroupSeats} />
-                ))}
-          </div>
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-20">
+              <div className="w-16 h-16 rounded-2xl bg-brand border-[2.5px] border-ink shadow-[3px_3px_0_var(--ink)] animate-spin-slow mb-4" />
+              <p className="font-bold text-muted">Chargement des plans…</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {activePlans.map((plan) => (
+                <PlanCard key={plan.id} plan={plan} totalGroupSeats={totalGroupSeats} />
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
