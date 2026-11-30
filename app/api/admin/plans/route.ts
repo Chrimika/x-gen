@@ -99,34 +99,51 @@ export async function PUT(request: Request) {
 
   try {
     const body = await request.json();
+    console.log('[Admin Plans] PUT request body:', JSON.stringify(body, null, 2));
     const { id, ...updates } = body;
 
     if (!id) {
       return Response.json({ error: "Missing plan id" }, { status: 400 });
     }
 
+    console.log('[Admin Plans] Fetching plan:', id);
     const planRef = adminDb.collection("plans").doc(id);
     const planSnap = await planRef.get();
 
     if (!planSnap.exists) {
+      console.error('[Admin Plans] Plan not found:', id);
       return Response.json({ error: "Plan not found" }, { status: 404 });
     }
 
+    console.log('[Admin Plans] Current plan data:', planSnap.data());
+
     // Normalize dates: ensure ISO format (YYYY-MM-DD becomes full ISO with time)
     if (updates.startDate) {
-      // If date is in YYYY-MM-DD format, convert to full ISO
-      const startDate = updates.startDate.includes('T') 
-        ? updates.startDate 
-        : new Date(updates.startDate + 'T00:00:00').toISOString();
-      updates.startDate = startDate;
+      try {
+        // If date is in YYYY-MM-DD format, convert to full ISO
+        const startDate = updates.startDate.includes('T') 
+          ? updates.startDate 
+          : new Date(updates.startDate + 'T00:00:00Z').toISOString();
+        updates.startDate = startDate;
+        console.log('[Admin Plans] Normalized startDate:', updates.startDate);
+      } catch (err) {
+        console.error('[Admin Plans] Error parsing startDate:', updates.startDate, err);
+        throw new Error('Invalid start date format');
+      }
     }
 
     if (updates.endDate) {
-      // If date is in YYYY-MM-DD format, convert to full ISO
-      const endDate = updates.endDate.includes('T')
-        ? updates.endDate
-        : new Date(updates.endDate + 'T23:59:59').toISOString();
-      updates.endDate = endDate;
+      try {
+        // If date is in YYYY-MM-DD format, convert to full ISO
+        const endDate = updates.endDate.includes('T')
+          ? updates.endDate
+          : new Date(updates.endDate + 'T23:59:59Z').toISOString();
+        updates.endDate = endDate;
+        console.log('[Admin Plans] Normalized endDate:', updates.endDate);
+      } catch (err) {
+        console.error('[Admin Plans] Error parsing endDate:', updates.endDate, err);
+        throw new Error('Invalid end date format');
+      }
     }
 
     // Recalculate status if dates changed
@@ -146,9 +163,13 @@ export async function PUT(request: Request) {
     }
 
     updates.updatedAt = new Date().toISOString();
+    
+    console.log('[Admin Plans] Final updates to apply:', JSON.stringify(updates, null, 2));
+    
     await planRef.update(updates);
 
     const updated = await planRef.get();
+    console.log('[Admin Plans] Update successful, returning:', updated.data());
     return Response.json({
       success: true,
       plan: { id: updated.id, ...updated.data() },
