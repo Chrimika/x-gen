@@ -34,6 +34,8 @@ export interface PaymentRef {
   type: "join" | "renewal" | "new_plan";
 }
 
+export type PaymentProvider = "notchpay" | "saspay";
+
 export interface Payment {
   id: string;
   reference: string;
@@ -43,7 +45,9 @@ export interface Payment {
   amount: number;
   type: "join" | "renewal" | "new_plan";
   status: "pending" | "complete" | "failed" | "cancelled";
-  notchPayRef?: string;
+  provider: PaymentProvider; // notchpay or saspay
+  notchPayRef?: string; // For NotchPay
+  saspayTransactionId?: string; // For SasPay
   heardAboutUs?: string;
   emailToAdd?: string;
   displayName?: string;
@@ -77,3 +81,62 @@ export interface AdminUser {
   pinHash?: string;
   createdAt: string;
 }
+
+export interface PaymentProviderConfig {
+  provider: PaymentProvider;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+// SasPay API Types
+export interface SasPayCheckoutRequest {
+  amount: string; // decimal string
+  currency: string; // XAF, XOF, etc.
+  customer_email: string;
+  customer_name: string;
+  customer_phone?: string;
+  description?: string;
+  country?: string; // ISO2 code
+  return_url?: string;
+  metadata?: Record<string, any>;
+}
+
+export interface SasPayCheckoutResponse {
+  id: string;
+  checkout_url: string;
+  amount: string;
+  currency: string;
+  status: "PENDING" | "PAID" | "EXPIRED" | "CANCELLED";
+  created_at: string;
+}
+
+export interface SasPayTransactionStatus {
+  id: string;
+  reference: string;
+  status: "PENDING" | "SUCCESS" | "FAILED" | "CANCELLED";
+  amount: string;
+  currency: string;
+  customer_email: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SasPayWebhookPayload {
+  event: "transaction.success" | "transaction.failed" | "checkout.paid" | "checkout.expired";
+  data: {
+    id: string;
+    reference: string;
+    status: string;
+    amount: string;
+    net_amount: string;
+    currency: string;
+    customer?: {
+      email: string;
+      first_name: string;
+      last_name: string;
+      phone: string;
+    };
+    metadata?: Record<string, any>;
+  };
+}
+

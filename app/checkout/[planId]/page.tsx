@@ -3,8 +3,6 @@
 import { use, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { doc, setDoc, collection, addDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { useAuth } from "@/lib/auth-context";
 import { usePlan } from "@/lib/hooks";
 import {
@@ -42,6 +40,7 @@ export default function CheckoutPage({
   const [otherSource, setOtherSource] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [paymentProvider, setPaymentProvider] = useState<"notchpay" | "saspay">("saspay");
 
   const isSuccess = searchParams.get("success") === "true";
   const isRenewal = searchParams.get("type") === "renewal";
@@ -51,6 +50,24 @@ export default function CheckoutPage({
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(interval);
+  }, []);
+
+  // Detect current payment provider
+  useEffect(() => {
+    async function detectProvider() {
+      try {
+        const res = await fetch("/api/config/payment-provider");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.provider) {
+            setPaymentProvider(data.provider);
+          }
+        }
+      } catch (err) {
+        console.error("Error detecting payment provider:", err);
+      }
+    }
+    detectProvider();
   }, []);
 
   if (loading || (!isNewPlan && planLoading)) {
@@ -190,105 +207,46 @@ export default function CheckoutPage({
 
     setIsProcessing(true);
 
-    const reference = `xgen_${planId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const source = heardAboutUs === "Autre" ? otherSource : heardAboutUs;
 
     try {
-      const notchPayKey = process.env.NEXT_PUBLIC_NOTCHPAY_PUBLIC_KEY;
-      if (!notchPayKey) {
-        setError("Clé de paiement non configurée. Contactez le support.");
-        setIsProcessing(false);
-        return;
-      }
-
-      if (isNewPlan) {
-        // Save to waiting list + payment
-        await setDoc(doc(db, "payments", reference), {
-          id: reference,
-          reference,
-          memberEmail: user!.email,
-          memberUid: user!.uid,
-          planId: "new-plan",
-          amount: price,
-          type: "new_plan",
-          status: "pending",
-          heardAboutUs: source,
-          emailToAdd: emailToAdd.trim(),
-          displayName: user!.displayName || "",
-          webhookVerified: false,
-          createdAt: new Date().toISOString(),
-        });
-
-        await addDoc(collection(db, "waitingList"), {
-          email: user!.email,
-          displayName: user!.displayName || "",
-          uid: user!.uid,
-          amount: price,
-          paymentRef: reference,
-          emailToAdd: emailToAdd.trim(),
-          heardAboutUs: source,
-          status: "waiting",
-          createdAt: new Date().toISOString(),
-        });
-      } else {
-        await setDoc(doc(db, "payments", reference), {
-          id: reference,
-          reference,
-          memberEmail: user!.email,
-          memberUid: user!.uid,
-          planId,
-          amount: price,
-          type: isRenewal ? "renewal" : "join",
-          status: "pending",
-          heardAboutUs: source,
-          emailToAdd: emailToAdd.trim(),
-          displayName: user!.displayName || "",
-          webhookVerified: false,
-          createdAt: new Date().toISOString(),
-        });
-      }
-
-      const description = isNewPlan
-        ? "Nouveau plan Claude AI Team - Liste d'attente"
-        : `${isRenewal ? "Renouvellement" : "Abonnement"} ${plan!.name} - Claude AI Team`;
-
-      const response = await fetch("https://api.notchpay.co/payments/initialize", {
+      // Call unified checkout API that handles both SasPay and NotchPay
+      const response = await fetch("/api/checkout", {
         method: "POST",
         headers: {
-          Authorization: notchPayKey,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          planId,
           email: user!.email,
+          phone: user!.phoneNumber || "", // Optional, for SasPay country detection
+          displayName: user!.displayName || "",
+          uid: user!.uid,
           amount: price,
-          currency: "XAF",
-          description,
-          reference,
+          emailToAdd: emailToAdd.trim(),
+          heardAboutUs: source,
+          type: isNewPlan ? "new_plan" : isRenewal ? "renewal" : "join",
           callback: `${window.location.origin}/checkout/${planId}?success=true`,
-          metadata: {
-            planId,
-            planName: isNewPlan ? "Nouveau plan (liste d'attente)" : plan!.name,
-            emailToAdd: emailToAdd.trim(),
-            heardAboutUs: source,
-            displayName: user!.displayName || "",
-            uid: user!.uid,
-            type: isNewPlan ? "new_plan" : isRenewal ? "renewal" : "join",
-          },
         }),
       });
 
       const data = await response.json();
 
-      if (data.authorization_url) {
-        window.location.href = data.authorization_url;
-      } else if (data.transaction?.authorization_url) {
-        window.location.href = data.transaction.authorization_url;
+      if (!response.ok) {
+        throw new Error(data.error || "Erreur lors de l'initialisation du paiement");
+      }
+
+      // Handle both SasPay (checkout_url) and NotchPay (authorization_url)
+      const checkoutUrl = data.checkout_url || data.authorization_url;
+      
+      if (checkoutUrl) {
+        window.location.href = checkoutUrl;
       } else {
-        setError("Erreur lors de l'initialisation du paiement. Veuillez réessayer.");
+        setError("Réponse du serveur invalide. Veuillez réessayer.");
         setIsProcessing(false);
       }
-    } catch {
-      setError("Une erreur est survenue. Veuillez réessayer.");
+    } catch (err: any) {
+      setError(err.message || "Une erreur est survenue. Veuillez réessayer.");
       setIsProcessing(false);
     }
   }
@@ -314,7 +272,9 @@ export default function CheckoutPage({
           <span className={`chip ${isNewPlan ? "bg-sun" : isRenewal ? "bg-peach" : "bg-white"}`}>
             {isNewPlan ? "Liste d'attente" : isRenewal ? "Renouvellement" : "Nouvel abonnement"}
           </span>
-          <span className="chip bg-white">NotchPay</span>
+          <span className="chip bg-white capitalize">
+            {paymentProvider === "saspay" ? "SasPay" : "NotchPay"}
+          </span>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-ink leading-tight mb-3">
           {isNewPlan ? "Nouveau plan — Liste d'attente" : isRenewal ? "Renouvellement" : "Paiement"}
@@ -550,8 +510,8 @@ export default function CheckoutPage({
                 </button>
 
                 <p className="text-xs text-center text-muted">
-                  Paiement s&eacute;curis&eacute; via NotchPay. Vous serez redirig&eacute; pour
-                  finaliser le paiement.
+                  Paiement s&eacute;curis&eacute; via {paymentProvider === "saspay" ? "SasPay" : "NotchPay"}. 
+                  Vous serez redirig&eacute; pour finaliser le paiement.
                 </p>
               </form>
             </div>

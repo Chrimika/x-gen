@@ -23,7 +23,7 @@ async function verifyAdmin(request: Request) {
 /**
  * GET /api/admin/config
  *
- * Returns the current pricing configuration.
+ * Returns the current pricing configuration and payment provider.
  */
 export async function GET(request: Request) {
   const admin = await verifyAdmin(request);
@@ -35,11 +35,17 @@ export async function GET(request: Request) {
     const configSnap = await adminDb.collection("config").doc("pricing").get();
     const config = configSnap.exists ? configSnap.data() : DEFAULT_PRICING;
 
+    // Fetch payment provider config
+    const paymentConfigSnap = await adminDb.collection("config").doc("payment").get();
+    const paymentProvider = paymentConfigSnap.exists 
+      ? paymentConfigSnap.data()?.provider 
+      : (process.env.PAYMENT_PROVIDER || "saspay");
+
     // Also fetch admin PIN status (not the PIN itself)
     const adminConfigSnap = await adminDb.collection("config").doc("admin").get();
     const hasPin = adminConfigSnap.exists && !!adminConfigSnap.data()?.adminPin;
 
-    return Response.json({ config, hasPin });
+    return Response.json({ config, hasPin, paymentProvider });
   } catch (error) {
     console.error("[Admin Config] Error fetching config:", error);
     return Response.json({ error: "Internal server error" }, { status: 500 });
@@ -49,8 +55,8 @@ export async function GET(request: Request) {
 /**
  * PUT /api/admin/config
  *
- * Update pricing config or admin PIN.
- * Body: { baseCostFCFA?, marginFCFA?, notchPayFeePercent?, adminPin?, currentPin? }
+ * Update pricing config, admin PIN, or payment provider.
+ * Body: { baseCostFCFA?, marginFCFA?, notchPayFeePercent?, adminPin?, currentPin?, paymentProvider? }
  */
 export async function PUT(request: Request) {
   const admin = await verifyAdmin(request);
@@ -60,6 +66,31 @@ export async function PUT(request: Request) {
 
   try {
     const body = await request.json();
+
+    // Handle payment provider update
+    if (body.paymentProvider !== undefined) {
+      const provider = body.paymentProvider;
+      
+      if (provider !== "notchpay" && provider !== "saspay") {
+        return Response.json(
+          { error: "Invalid payment provider. Must be 'notchpay' or 'saspay'" },
+          { status: 400 }
+        );
+      }
+
+      await adminDb.collection("config").doc("payment").set({
+        provider,
+        updatedAt: new Date().toISOString(),
+        updatedBy: admin.email,
+      });
+
+      console.log("[Admin Config] Payment provider updated to:", provider);
+      return Response.json({ 
+        success: true, 
+        message: `Payment provider changed to ${provider}`,
+        paymentProvider: provider 
+      });
+    }
 
     // Handle PIN update
     if (body.adminPin !== undefined) {

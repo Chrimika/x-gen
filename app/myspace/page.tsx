@@ -910,12 +910,16 @@ function ConfigTab() {
   const getToken = useAdminToken();
   const { pricing: livePricing, loading: pricingLoading } = usePricing();
   const [pricing, setPricing] = useState<PricingConfig>({ ...DEFAULT_PRICING });
+  const [paymentProvider, setPaymentProvider] = useState<"notchpay" | "saspay">("saspay");
   const [pinForm, setPinForm] = useState({ currentPin: "", newPin: "", confirmPin: "" });
   const [saved, setSaved] = useState(false);
+  const [providerSaved, setProviderSaved] = useState(false);
   const [pinSaved, setPinSaved] = useState(false);
   const [pinError, setPinError] = useState("");
   const [savingPricing, setSavingPricing] = useState(false);
+  const [savingProvider, setSavingProvider] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
+  const [configLoading, setConfigLoading] = useState(true);
 
   useEffect(() => {
     if (!pricingLoading && livePricing) {
@@ -923,11 +927,65 @@ function ConfigTab() {
     }
   }, [livePricing, pricingLoading]);
 
+  // Fetch current payment provider
+  useEffect(() => {
+    async function fetchConfig() {
+      try {
+        const token = await getToken();
+        const res = await fetch("/api/admin/config", {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.paymentProvider) {
+            setPaymentProvider(data.paymentProvider);
+          }
+        }
+      } catch (err) {
+        console.error("Error fetching config:", err);
+      } finally {
+        setConfigLoading(false);
+      }
+    }
+    fetchConfig();
+  }, [getToken]);
+
   const computedFullPrice = useMemo(() => {
     const raw =
       (pricing.baseCostFCFA + pricing.marginFCFA) * (1 + pricing.notchPayFeePercent);
     return Math.round(raw / 500) * 500;
   }, [pricing.baseCostFCFA, pricing.marginFCFA, pricing.notchPayFeePercent]);
+
+  async function handleSaveProvider() {
+    setSavingProvider(true);
+    try {
+      const token = await getToken();
+      const res = await fetch("/api/admin/config", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          paymentProvider,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Erreur serveur");
+      }
+
+      setProviderSaved(true);
+      setTimeout(() => setProviderSaved(false), 2000);
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setSavingProvider(false);
+    }
+  }
 
   async function handleSavePricing() {
     setSavingPricing(true);
@@ -1013,9 +1071,111 @@ function ConfigTab() {
     />
   );
 
+  if (configLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="chip bg-white animate-pulse">Chargement de la configuration…</div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 sm:space-y-8">
       <SectionTitle>Configuration</SectionTitle>
+
+      {/* Payment Provider Selection */}
+      <div className="brut-card p-5 sm:p-6">
+        <div className="flex items-center gap-3 mb-2">
+          <span className="grid place-items-center w-11 h-11 rounded-2xl bg-[#c7dcff] border-2 border-ink shrink-0">
+            <CreditCard className="w-5 h-5" strokeWidth={2.5} />
+          </span>
+          <h3 className="text-2xl font-extrabold tracking-tight">Fournisseur de paiement</h3>
+        </div>
+        <p className="text-sm text-muted mb-5">
+          Sélectionnez le système de paiement à utiliser pour tous les nouveaux paiements.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+          {/* SasPay Option */}
+          <button
+            onClick={() => setPaymentProvider("saspay")}
+            className={`relative brut-card p-4 text-left transition-all ${
+              paymentProvider === "saspay"
+                ? "bg-brand text-white ring-4 ring-brand/20"
+                : "bg-white hover:bg-cream"
+            }`}
+          >
+            {paymentProvider === "saspay" && (
+              <div className="absolute top-3 right-3">
+                <Check className="w-5 h-5" strokeWidth={3} />
+              </div>
+            )}
+            <h4 className="text-lg font-extrabold mb-2">SasPay</h4>
+            <p className={`text-sm ${paymentProvider === "saspay" ? "text-white/90" : "text-muted"}`}>
+              Multi-pays (11 pays), Mobile Money + Carte bancaire
+            </p>
+            <div className="mt-3 flex flex-wrap gap-1">
+              <span className={`chip !text-xs ${paymentProvider === "saspay" ? "bg-white text-ink" : "bg-peach"}`}>
+                Cameroun
+              </span>
+              <span className={`chip !text-xs ${paymentProvider === "saspay" ? "bg-white text-ink" : "bg-peach"}`}>
+                Congo
+              </span>
+              <span className={`chip !text-xs ${paymentProvider === "saspay" ? "bg-white text-ink" : "bg-peach"}`}>
+                +9 pays
+              </span>
+            </div>
+          </button>
+
+          {/* NotchPay Option */}
+          <button
+            onClick={() => setPaymentProvider("notchpay")}
+            className={`relative brut-card p-4 text-left transition-all ${
+              paymentProvider === "notchpay"
+                ? "bg-brand text-white ring-4 ring-brand/20"
+                : "bg-white hover:bg-cream"
+            }`}
+          >
+            {paymentProvider === "notchpay" && (
+              <div className="absolute top-3 right-3">
+                <Check className="w-5 h-5" strokeWidth={3} />
+              </div>
+            )}
+            <h4 className="text-lg font-extrabold mb-2">NotchPay</h4>
+            <p className={`text-sm ${paymentProvider === "notchpay" ? "text-white/90" : "text-muted"}`}>
+              Cameroun uniquement, Mobile Money + Carte
+            </p>
+            <div className="mt-3">
+              <span className={`chip !text-xs ${paymentProvider === "notchpay" ? "bg-white text-ink" : "bg-peach"}`}>
+                Cameroun (XAF)
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <button
+          onClick={handleSaveProvider}
+          disabled={savingProvider}
+          className="btn bg-brand text-white w-full sm:w-auto"
+        >
+          {providerSaved ? (
+            <>
+              <Check className="w-4 h-4" strokeWidth={3} /> Enregistré !
+            </>
+          ) : savingProvider ? (
+            "…"
+          ) : (
+            "Enregistrer le fournisseur"
+          )}
+        </button>
+
+        <div className="mt-4 rounded-2xl border-2 border-ink bg-sun/30 p-3">
+          <p className="text-xs font-medium text-ink">
+            <strong>Note :</strong> Les paiements en cours ne sont pas affectés. Seuls les nouveaux
+            paiements utiliseront le fournisseur sélectionné.
+          </p>
+        </div>
+      </div>
 
       <div className="brut-card p-5 sm:p-6">
         <h3 className="text-2xl font-extrabold tracking-tight mb-5">Prix</h3>
