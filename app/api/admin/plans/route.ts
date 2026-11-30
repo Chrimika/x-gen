@@ -42,9 +42,18 @@ export async function POST(request: Request) {
       );
     }
 
+    // Normalize dates: ensure ISO format
+    const normalizedStartDate = startDate.includes('T')
+      ? startDate
+      : new Date(startDate + 'T00:00:00').toISOString();
+    
+    const normalizedEndDate = endDate.includes('T')
+      ? endDate
+      : new Date(endDate + 'T23:59:59').toISOString();
+
     const now = new Date();
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    const start = new Date(normalizedStartDate);
+    const end = new Date(normalizedEndDate);
 
     let status: "active" | "expired" | "upcoming" = "upcoming";
     if (now >= start && now <= end) status = "active";
@@ -54,8 +63,8 @@ export async function POST(request: Request) {
     const planData = {
       id: planRef.id,
       name,
-      startDate,
-      endDate,
+      startDate: normalizedStartDate,
+      endDate: normalizedEndDate,
       totalSeats: Number(totalSeats),
       occupiedSeats: 0,
       priceUSD: priceUSD ? Number(priceUSD) : 0,
@@ -68,7 +77,11 @@ export async function POST(request: Request) {
     return Response.json({ success: true, plan: planData }, { status: 201 });
   } catch (error) {
     console.error("[Admin Plans] Error creating plan:", error);
-    return Response.json({ error: "Internal server error" }, { status: 500 });
+    const errorMessage = error instanceof Error ? error.message : "Internal server error";
+    return Response.json({ 
+      error: errorMessage,
+      details: process.env.NODE_ENV === 'development' ? String(error) : undefined 
+    }, { status: 500 });
   }
 }
 
@@ -99,6 +112,23 @@ export async function PUT(request: Request) {
       return Response.json({ error: "Plan not found" }, { status: 404 });
     }
 
+    // Normalize dates: ensure ISO format (YYYY-MM-DD becomes full ISO with time)
+    if (updates.startDate) {
+      // If date is in YYYY-MM-DD format, convert to full ISO
+      const startDate = updates.startDate.includes('T') 
+        ? updates.startDate 
+        : new Date(updates.startDate + 'T00:00:00').toISOString();
+      updates.startDate = startDate;
+    }
+
+    if (updates.endDate) {
+      // If date is in YYYY-MM-DD format, convert to full ISO
+      const endDate = updates.endDate.includes('T')
+        ? updates.endDate
+        : new Date(updates.endDate + 'T23:59:59').toISOString();
+      updates.endDate = endDate;
+    }
+
     // Recalculate status if dates changed
     if (updates.startDate || updates.endDate) {
       const existing = planSnap.data()!;
@@ -125,6 +155,11 @@ export async function PUT(request: Request) {
     });
   } catch (error) {
     console.error("[Admin Plans] Error updating plan:", error);
-    return Response.json({ error: "Internal server error" }, { status: 500 });
+    // Return detailed error in development
+    const errorMessage = error instanceof Error ? error.message : "Internal server error";
+    return Response.json({ 
+      error: errorMessage,
+      details: process.env.NODE_ENV === 'development' ? String(error) : undefined 
+    }, { status: 500 });
   }
 }

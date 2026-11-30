@@ -379,10 +379,15 @@ function PlansTab({ plans }: { plans: Plan[] }) {
 
   function openEdit(plan: Plan) {
     setEditingPlan(plan);
+    // Convert ISO dates to YYYY-MM-DD format for input[type="date"]
+    const formatDateForInput = (isoDate: string) => {
+      if (!isoDate) return "";
+      return isoDate.split('T')[0]; // Extract YYYY-MM-DD from ISO string
+    };
     setForm({
       name: plan.name,
-      startDate: plan.startDate,
-      endDate: plan.endDate,
+      startDate: formatDateForInput(plan.startDate),
+      endDate: formatDateForInput(plan.endDate),
       totalSeats: String(plan.totalSeats),
     });
     setError("");
@@ -409,14 +414,20 @@ function PlansTab({ plans }: { plans: Plan[] }) {
         body: JSON.stringify(body),
       });
 
+      const data = await res.json().catch(() => ({
+        error: "Réponse du serveur invalide"
+      }));
+
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Erreur serveur");
+        throw new Error(data.error || `Erreur ${res.status}`);
       }
 
       setShowForm(false);
+      // Force refresh by not catching the error
+      window.location.reload();
     } catch (err: any) {
-      setError(err.message);
+      console.error("Error submitting plan:", err);
+      setError(err.message || "Une erreur est survenue");
     } finally {
       setSaving(false);
     }
