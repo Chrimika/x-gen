@@ -92,14 +92,22 @@ export async function POST(request: Request) {
  * Body: { id, ...fieldsToUpdate }
  */
 export async function PUT(request: Request) {
-  const admin = await verifyAdmin(request);
-  if (!admin) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+  // Always ensure we return valid JSON, even on catastrophic errors
   try {
-    const body = await request.json();
-    console.log('[Admin Plans] PUT request body:', JSON.stringify(body, null, 2));
+    const admin = await verifyAdmin(request);
+    if (!admin) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    let body;
+    try {
+      body = await request.json();
+      console.log('[Admin Plans] PUT request body:', JSON.stringify(body, null, 2));
+    } catch (parseError) {
+      console.error('[Admin Plans] Failed to parse request body:', parseError);
+      return Response.json({ error: "Invalid JSON in request body" }, { status: 400 });
+    }
+
     const { id, ...updates } = body;
 
     if (!id) {
@@ -128,7 +136,7 @@ export async function PUT(request: Request) {
         console.log('[Admin Plans] Normalized startDate:', updates.startDate);
       } catch (err) {
         console.error('[Admin Plans] Error parsing startDate:', updates.startDate, err);
-        throw new Error('Invalid start date format');
+        return Response.json({ error: 'Invalid start date format' }, { status: 400 });
       }
     }
 
@@ -142,7 +150,7 @@ export async function PUT(request: Request) {
         console.log('[Admin Plans] Normalized endDate:', updates.endDate);
       } catch (err) {
         console.error('[Admin Plans] Error parsing endDate:', updates.endDate, err);
-        throw new Error('Invalid end date format');
+        return Response.json({ error: 'Invalid end date format' }, { status: 400 });
       }
     }
 
@@ -175,12 +183,15 @@ export async function PUT(request: Request) {
       plan: { id: updated.id, ...updated.data() },
     });
   } catch (error) {
-    console.error("[Admin Plans] Error updating plan:", error);
-    // Return detailed error in development
+    // Final catch-all to ensure we ALWAYS return JSON
+    console.error("[Admin Plans] Catastrophic error updating plan:", error);
     const errorMessage = error instanceof Error ? error.message : "Internal server error";
+    const errorStack = error instanceof Error ? error.stack : undefined;
+    
     return Response.json({ 
       error: errorMessage,
-      details: process.env.NODE_ENV === 'development' ? String(error) : undefined 
+      stack: process.env.NODE_ENV === 'development' ? errorStack : undefined,
+      type: error?.constructor?.name || 'UnknownError'
     }, { status: 500 });
   }
 }
